@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>实验报告排序打包助手</title>
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem("lrp_theme") || "auto";
+        var isDark = mode === "dark" || (mode === "auto" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = isDark ? "dark" : "light";
+        document.documentElement.dataset.themeMode = mode;
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部栏（磨砂玻璃质感） -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="8" y1="13" x2="16" y2="13"></line>
+            <line x1="8" y1="17" x2="13" y2="17"></line>
+          </svg>
+        </div>
+        <div>
+          <h1>实验报告排序打包助手</h1>
+          <p class="subtitle">Word / PDF 按学号自动识别、规整重命名、名单核对与一键打包</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span class="pill-offline" id="envBadge">本地离线运行</span>
+
+        <!-- Apple 风格分段主题切换器 -->
+        <div class="theme-segmented" id="themeSegmented" role="radiogroup" aria-label="外观主题">
+          <div class="seg-thumb" aria-hidden="true"></div>
+          <button type="button" class="seg-btn" data-theme-mode="auto" title="跟随系统外观">
+            <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2.5" y="3.5" width="15" height="10" rx="2"></rect>
+              <line x1="7" y1="16.5" x2="13" y2="16.5"></line>
+              <line x1="10" y1="13.5" x2="10" y2="16.5"></line>
+            </svg>
+            <span>自动</span>
+          </button>
+          <button type="button" class="seg-btn" data-theme-mode="light" title="浅色模式">
+            <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="10" cy="10" r="3.5"></circle>
+              <path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M15.3 4.7l-1.1 1.1M5.8 14.2l-1.1 1.1"></path>
+            </svg>
+            <span>浅色</span>
+          </button>
+          <button type="button" class="seg-btn" data-theme-mode="dark" title="深色模式">
+            <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15.8 12.6A6.5 6.5 0 0 1 7.4 4.2a6.5 6.5 0 1 0 8.4 8.4z"></path>
+            </svg>
+            <span>深色</span>
+          </button>
+        </div>
+
+        <button class="btn btn-ghost" id="btnRescan" title="重新扫描并识别当前所有报告">重新识别</button>
+        <button class="btn btn-ghost btn-danger-text" id="btnShutdown" title="退出本地后台服务">退出程序</button>
+      </div>
+    </header>
+
+    <!-- 主体两栏 -->
+    <main class="workspace">
+      <!-- 左侧设置栏 -->
+      <aside class="sidebar">
+        <!-- 卡片 1: 班级与实验信息 -->
+        <section class="card enter-item" style="--enter-i: 0">
+          <div class="card-header">
+            <span class="step-badge">1</span>
+            <h2>班级与实验信息</h2>
+          </div>
+          <div class="form-group">
+            <label for="inputClassName">班级名称</label>
+            <input type="text" id="inputClassName" placeholder="例如：计科2301班" autocomplete="off" />
+          </div>
+          <div class="form-group">
+            <label for="inputExpName">实验名称</label>
+            <input type="text" id="inputExpName" placeholder="例如：实验三_链表操作" autocomplete="off" />
+          </div>
+          <div class="zip-preview-hint">
+            <span>压缩包预览：</span>
+            <code id="sidebarZipPreview">实验报告汇总.zip</code>
+          </div>
+        </section>
+
+        <!-- 卡片 2: 班级名单核对 -->
+        <section class="card enter-item" id="rosterCard" style="--enter-i: 1">
+          <div class="card-header">
+            <span class="step-badge">2</span>
+            <h2>班级名单核对</h2>
+            <span class="tag-optional">推荐</span>
+          </div>
+          <p class="card-desc">导入名单后可自动补全姓名、反查漏写学号，并一键统计未交与重复提交。</p>
+
+          <div class="roster-status" id="rosterStatusBox">
+            <div class="roster-empty" id="rosterEmptyState">尚未导入班级名单（支持 .xlsx / .csv / .txt 或直接拖入）</div>
+            <div class="roster-loaded hidden" id="rosterLoadedState">
+              <div class="roster-loaded-info">
+                <strong id="rosterCountText">0 人</strong>
+                <span id="rosterSourceText" class="truncate"></span>
+              </div>
+              <button class="btn-link btn-danger-text" id="btnClearRoster">清空</button>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-secondary flex-1" id="btnPickRoster">导入名单文件</button>
+            <button class="btn btn-secondary flex-1" id="btnPasteRoster">粘贴名单</button>
+          </div>
+          <input type="file" id="rosterFileInput" accept=".xlsx,.csv,.tsv,.txt" hidden />
+        </section>
+
+        <!-- 卡片 3: 命名与排序规则 -->
+        <section class="card enter-item" style="--enter-i: 2">
+          <div class="card-header">
+            <span class="step-badge">3</span>
+            <h2>规整重命名与排序</h2>
+          </div>
+
+          <div class="form-group">
+            <label for="inputNameTemplate">文件重命名模板</label>
+            <input type="text" id="inputNameTemplate" value="{学号}_{姓名}_{实验名}" autocomplete="off" />
+            <div class="preset-chips" id="templatePresets">
+              <button type="button" class="chip" data-tpl="{学号}_{姓名}_{实验名}">学号_姓名_实验名</button>
+              <button type="button" class="chip" data-tpl="{序号}_{学号}_{姓名}_{实验名}">带序号</button>
+              <button type="button" class="chip" data-tpl="{学号}_{姓名}_{班级}_{实验名}">含班级</button>
+              <button type="button" class="chip" data-tpl="{学号}_{姓名}">仅学号姓名</button>
+            </div>
+            <div class="var-hint">可用变量：<code>{学号}</code> <code>{姓名}</code> <code>{实验名}</code> <code>{班级}</code> <code>{序号}</code> <code>{原文件名}</code></div>
+          </div>
+
+          <div class="form-group">
+            <label for="selectSortMode">排序方式</label>
+            <select id="selectSortMode">
+              <option value="id_asc">按学号升序（推荐）</option>
+              <option value="id_desc">按学号降序</option>
+              <option value="roster">按班级名单顺序</option>
+            </select>
+          </div>
+
+          <div class="toggle-list">
+            <label class="toggle-item">
+              <input type="checkbox" id="chkParseDoc" class="apple-switch" checked />
+              <span>文件名漏写学号时，读取 Word/PDF 正文提取</span>
+            </label>
+            <label class="toggle-item">
+              <input type="checkbox" id="chkWrapFolder" class="apple-switch" checked />
+              <span>压缩包内自动建同名文件夹（防止老师解压散落）</span>
+            </label>
+            <label class="toggle-item">
+              <input type="checkbox" id="chkIncludeSummary" class="apple-switch" />
+              <span>在压缩包内附带「提交统计与核对清单.txt」</span>
+            </label>
+          </div>
+
+          <details class="advanced-box">
+            <summary>高级识别设置</summary>
+            <div class="advanced-content">
+              <div class="form-group mt-8">
+                <label for="inputIdRegex">学号匹配正则表达式</label>
+                <input type="text" id="inputIdRegex" class="mono-input" />
+                <div class="var-hint">默认识别 6~15 位纯数字或带 1~2 位字母前缀的学号（如 20230101、S2023001）</div>
+              </div>
+              <label class="toggle-item mt-8">
+                <input type="checkbox" id="chkRecursive" class="apple-switch" checked />
+                <span>扫描本地文件夹时包含子文件夹内的报告</span>
+              </label>
+            </div>
+          </details>
+        </section>
+      </aside>
+
+      <!-- 右侧工作区 -->
+      <section class="main-panel">
+        <!-- 导入区 / 拖拽区 -->
+        <div class="dropzone enter-item" id="reportDropzone" style="--enter-i: 1">
+          <div class="dropzone-empty" id="dropzoneEmpty">
+            <div class="dropzone-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                <line x1="12" y1="11" x2="12" y2="17"></line>
+                <polyline points="9 14 12 11 15 14"></polyline>
+              </svg>
+            </div>
+            <h3>选择实验报告文件夹，或直接把 Word / PDF 文件拖到这里</h3>
+            <p>支持 <code>.docx</code>、<code>.doc</code>、<code>.pdf</code>，自动忽略临时文件，全部处理仅在本机离线完成</p>
+            <div class="dropzone-actions">
+              <button class="btn btn-primary" id="btnPickReportsDir">选择报告文件夹</button>
+              <button class="btn btn-secondary" id="btnSelectFiles">选择多个文件</button>
+            </div>
+          </div>
+
+          <div class="dropzone-compact hidden" id="dropzoneCompact">
+            <div class="source-info">
+              <span class="source-label">当前来源：</span>
+              <span class="source-path truncate" id="currentSourcePath"></span>
+            </div>
+            <div class="compact-actions">
+              <button class="btn btn-secondary btn-sm" id="btnPickReportsDir2">更换文件夹</button>
+              <button class="btn btn-secondary btn-sm" id="btnSelectFiles2">选择文件</button>
+              <button class="btn btn-ghost btn-sm btn-danger-text" id="btnClearReports">清空</button>
+            </div>
+          </div>
+
+          <input type="file" id="reportFilesInput" accept=".docx,.doc,.pdf" multiple hidden />
+        </div>
+
+        <!-- 统计卡片栏 -->
+        <div class="stats-grid enter-item" style="--enter-i: 2">
+          <div class="stat-card" data-filter="all">
+            <div class="stat-label">共扫描报告 / 将打包</div>
+            <div class="stat-value"><span id="statTotal">0</span> <small>/ <span id="statIncluded">0</span> 份</small></div>
+          </div>
+          <div class="stat-card" id="statAttentionCard" data-filter="attention">
+            <div class="stat-label">待核对（缺学号 / 缺姓名 / 名单外）</div>
+            <div class="stat-value" id="statAttention">0</div>
+          </div>
+          <div class="stat-card" id="statDupCard" data-filter="duplicate">
+            <div class="stat-label">重复提交人数</div>
+            <div class="stat-value" id="statDuplicates">0</div>
+          </div>
+          <div class="stat-card" id="statRosterCard">
+            <div class="stat-label">班级名单核对（已交 / 未交）</div>
+            <div class="stat-value" id="statRoster">--</div>
+          </div>
+        </div>
+
+        <!-- 名单核对与异常详情折叠板 -->
+        <div class="audit-panel hidden" id="auditPanel">
+          <div class="audit-tabs" id="auditTabs">
+            <div class="tab-slider" aria-hidden="true"></div>
+            <button type="button" class="audit-tab active" data-tab="missing" id="tabMissing">
+              未交名单 <span class="badge badge-danger" id="badgeMissingCount">0</span>
+            </button>
+            <button type="button" class="audit-tab" data-tab="duplicates" id="tabDuplicates">
+              重复提交 <span class="badge badge-warn" id="badgeDupCount">0</span>
+            </button>
+            <button type="button" class="audit-tab" data-tab="extras" id="tabExtras">
+              名单外文件 <span class="badge badge-muted" id="badgeExtraCount">0</span>
+            </button>
+            <div class="audit-spacer"></div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnCopyMissing">复制未交名单</button>
+          </div>
+          <div class="audit-body" id="auditBody"></div>
+        </div>
+
+        <!-- 文件列表表格 -->
+        <div class="table-card enter-item" style="--enter-i: 3">
+          <div class="table-toolbar">
+            <div class="filter-pills" id="filterPills">
+              <div class="pill-slider" aria-hidden="true"></div>
+              <button type="button" class="filter-pill active" data-filter="all">全部</button>
+              <button type="button" class="filter-pill" data-filter="attention">待处理</button>
+              <button type="button" class="filter-pill" data-filter="duplicate">重复提交</button>
+              <button type="button" class="filter-pill" data-filter="skipped">已跳过</button>
+            </div>
+            <div class="toolbar-right">
+              <input type="search" id="searchInput" class="search-input" placeholder="搜索学号、姓名或原文件名..." />
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="report-table">
+              <thead>
+                <tr>
+                  <th class="col-check"><input type="checkbox" id="chkSelectAll" title="全选 / 取消全选" /></th>
+                  <th class="col-seq">#</th>
+                  <th class="col-id">学号（可编辑）</th>
+                  <th class="col-name">姓名（可编辑）</th>
+                  <th class="col-status">状态 / 识别来源</th>
+                  <th class="col-orig">原文件名</th>
+                  <th class="col-preview">规整后文件名预览</th>
+                </tr>
+              </thead>
+              <tbody id="reportTableBody">
+                <tr class="empty-row">
+                  <td colspan="7">请先选择实验报告文件夹或将 Word / PDF 文件拖拽到上方区域</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 底部打包栏（磨砂玻璃） -->
+    <footer class="pack-bar">
+      <div class="pack-config">
+        <div class="pack-field">
+          <label>保存位置</label>
+          <div class="output-path-box">
+            <span id="outputDirText" class="truncate" title=""></span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnPickOutputDir">更改</button>
+          </div>
+        </div>
+        <div class="pack-field zip-name-field">
+          <label for="inputZipName">压缩包文件名</label>
+          <input type="text" id="inputZipName" placeholder="计科2301班_实验三.zip" />
+        </div>
+      </div>
+
+      <div class="pack-actions">
+        <button type="button" class="btn btn-secondary hidden" id="btnRevealZip">打开所在文件夹</button>
+        <a class="btn btn-secondary hidden" id="btnDownloadZip" href="/api/download-zip">下载压缩包</a>
+        <button type="button" class="btn btn-primary btn-lg" id="btnPackZip" disabled>
+          一键排序并生成压缩包
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 粘贴班级名单弹窗 -->
+  <div class="modal-backdrop hidden" id="pasteModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>粘贴班级名单</h3>
+        <button type="button" class="modal-close" id="btnClosePasteModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-tip">可直接从 Excel、WPS、QQ 群或记事本复制两列（学号与姓名）粘贴到这里，自动识别空格、制表符或逗号分隔：</p>
+        <textarea id="pasteRosterTextarea" rows="10" placeholder="20230101 张三&#10;20230102 李四&#10;20230103 王五"></textarea>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="btnCancelPaste">取消</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmPaste">导入名单</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 通知 -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- 加载遮罩 -->
+  <div class="loading-overlay hidden" id="loadingOverlay">
+    <div class="loading-box">
+      <div class="spinner"></div>
+      <div id="loadingText">正在扫描并识别文档...</div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

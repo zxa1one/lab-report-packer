@@ -1,0 +1,127 @@
+name: Build & Release Windows and macOS Packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pypdf pywebview pyinstaller
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build Windows .exe
+        shell: cmd
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed
+          --name "LabReportPacker-Windows"
+          --add-data "web;web"
+          --collect-all webview
+          --collect-all clr_loader
+          --collect-all pythonnet
+          app.py
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LabReportPacker-Windows
+          path: dist/LabReportPacker-Windows.exe
+          if-no-files-found: error
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install pypdf pywebview pyinstaller
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Build macOS .app
+        run: |
+          pyinstaller --noconfirm --clean --windowed \
+            --name "实验报告排序打包助手" \
+            --add-data "web:web" \
+            --collect-all webview \
+            app.py
+          ditto -c -k --sequesterRsrc --keepParent "dist/实验报告排序打包助手.app" "dist/LabReportPacker-macOS.zip"
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LabReportPacker-macOS
+          path: dist/LabReportPacker-macOS.zip
+          if-no-files-found: error
+
+  release:
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          cat << 'EOF' > release-notes.md
+          ## 实验报告排序打包助手 ${TAG}
+
+          完全离线运行的跨平台桌面工具，用于批量整理班级 Word（`.docx` / `.doc`）与 PDF（`.pdf`）实验报告，按学号自动识别排序、统一规整重命名、班级名单核对并一键打包 ZIP。
+
+          ### 下载说明
+          - **Windows（64位，Win10 / Win11）**：下载 `LabReportPacker-Windows.exe`，双击直接运行（免安装 Python）。
+          - **macOS（Apple Silicon M1/M2/M3/M4）**：下载 `LabReportPacker-macOS.zip`，解压后得到 `实验报告排序打包助手.app`。
+            - *首次打开提示「无法验证开发者」时*：右键点击应用 → 选择「打开」；或在终端运行 `xattr -cr ~/Downloads/实验报告排序打包助手.app` 即可正常打开。
+            - *Intel Mac 用户*：也可直接下载源码压缩包，双击 `启动程序_macOS.command` 零依赖离线运行。
+
+          ### 主要特性
+          - 支持浅色 / 苹果质感深色模式 / 自动跟随系统外观与丝滑交互动效
+          - 自动从文件名与 Word/PDF 正文提取学号和姓名，识别不到的支持表格行内补填
+          - 导入 `.xlsx` / `.csv` / `.txt` 或直接粘贴班级名单，自动统计未交与重复提交并一键复制催交文案
+          - 按学号升序规整重命名为 `学号_姓名_实验名.docx/pdf`，一键打包为 `班级_实验名.zip`
+          EOF
+          sed -i "s/\${TAG}/${TAG}/g" release-notes.md
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber --repo "$REPO"
+            gh release edit "$TAG" --notes-file release-notes.md --repo "$REPO"
+          else
+            gh release create "$TAG" release-assets/* \
+              --repo "$REPO" \
+              --title "实验报告排序打包助手 $TAG" \
+              --notes-file release-notes.md
+          fi

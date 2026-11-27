@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+.venv_build/
+venv/
+
+# PyInstaller
+build/
+dist/
+*.spec
+
+# Local config & temp
+.local_config/
+*.log
+
+# OS files
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini

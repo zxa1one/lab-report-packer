@@ -1,0 +1,6 @@
+# 核心功能（Word/PDF/Excel/CSV 解析、名单核对、排序与打包）零第三方依赖即可离线运行！
+# 以下均为可选增强依赖（用于打包为独立 .exe / .app 或增强复杂字体 PDF 正文提取）：
+
+pypdf>=4.0.0
+pywebview>=5.0
+pyinstaller>=6.0
